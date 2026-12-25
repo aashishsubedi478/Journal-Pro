@@ -1,0 +1,501 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ---------------------------------------------------------
+    // 0. GLOBAL SAFETY NET (Default Deny)
+    // ---------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // 1. GLOBAL PRIMITIVES & IDENTITY HELPERS
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSuperAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email == 'aashishsubedi478@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isSuperAdminEmail() || (
+        isSignedIn()
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/admin_users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admin_users/$(request.auth.uid)).data.status == 'active'
+      );
+    }
+
+    function isValidStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNonEmptyStr(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isValidBoundedStrList(arr, maxItems, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    // ---------------------------------------------------------
+    // 2. VALIDATION BLUEPRINTS
+    // ---------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().size() > 0
+        && data.keys().hasOnly([
+          'name', 'handle', 'avatar', 'bio', 'tradingStyle',
+          'experienceYears', 'primaryAssets', 'fundedCapitalTotal',
+          'streakDays', 'riskPhilosophy', 'email', 'provider',
+          'rulesOfEngagement', 'hasSeededInitialData', 'createdAt', 'updatedAt'
+        ])
+        && (!('name' in data) || isValidNonEmptyStr(data.name, 120))
+        && (!('handle' in data) || isValidStr(data.handle, 120))
+        && (!('avatar' in data) || isValidStr(data.avatar, 350000))
+        && (!('bio' in data) || isValidStr(data.bio, 1000))
+        && (!('tradingStyle' in data) || isValidStr(data.tradingStyle, 120))
+        && (!('experienceYears' in data) || (data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 80))
+        && (!('primaryAssets' in data) || isValidBoundedStrList(data.primaryAssets, 30, 80))
+        && (!('fundedCapitalTotal' in data) || (data.fundedCapitalTotal is number && data.fundedCapitalTotal >= 0 && data.fundedCapitalTotal <= 1000000000))
+        && (!('streakDays' in data) || (data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 36500))
+        && (!('riskPhilosophy' in data) || isValidStr(data.riskPhilosophy, 1000))
+        && (!('email' in data) || isValidStr(data.email, 254))
+        && (!('provider' in data) || data.provider in ['google', 'facebook', 'apple', 'email', 'demo'])
+        && (!('rulesOfEngagement' in data) || isValidBoundedStrList(data.rulesOfEngagement, 30, 300))
+        && (!('hasSeededInitialData' in data) || data.hasSeededInitialData is bool)
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64))
+        && (!('updatedAt' in data) || isValidStr(data.updatedAt, 64));
+    }
+
+    function isValidPropAccount(data) {
+      return data.keys().hasAll(['userId', 'name', 'propFirm', 'accountType', 'initialBalance', 'currentBalance', 'status'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'name', 'propFirm', 'accountType', 'accountNumber',
+          'initialBalance', 'currentBalance', 'dailyLossLimitPercent',
+          'maxDrawdownPercent', 'riskPerTradePercent', 'profitTarget',
+          'status', 'currency', 'isBacktest', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && (!('id' in data) || isValidId(data.id))
+        && isValidNonEmptyStr(data.name, 120)
+        && isValidNonEmptyStr(data.propFirm, 120)
+        && data.accountType in ['evaluation', 'funded', 'personal', 'backtesting']
+        && (!('accountNumber' in data) || isValidStr(data.accountNumber, 64))
+        && data.initialBalance is number && data.initialBalance >= 0 && data.initialBalance <= 100000000
+        && data.currentBalance is number && data.currentBalance >= -10000000 && data.currentBalance <= 100000000
+        && (!('dailyLossLimitPercent' in data) || (data.dailyLossLimitPercent is number && data.dailyLossLimitPercent >= 0 && data.dailyLossLimitPercent <= 100))
+        && (!('maxDrawdownPercent' in data) || (data.maxDrawdownPercent is number && data.maxDrawdownPercent >= 0 && data.maxDrawdownPercent <= 100))
+        && (!('riskPerTradePercent' in data) || (data.riskPerTradePercent is number && data.riskPerTradePercent >= 0 && data.riskPerTradePercent <= 100))
+        && (!('profitTarget' in data) || (data.profitTarget is number && data.profitTarget >= 0 && data.profitTarget <= 100000000))
+        && data.status in ['active', 'passed', 'breached', 'paused']
+        && (!('currency' in data) || isValidStr(data.currency, 12))
+        && (!('isBacktest' in data) || data.isBacktest is bool)
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64))
+        && (!('updatedAt' in data) || isValidStr(data.updatedAt, 64));
+    }
+
+    function isValidStrategy(data) {
+      return data.keys().hasAll(['userId', 'name', 'category', 'active'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'name', 'description', 'category',
+          'winRateTarget', 'defaultRiskReward', 'rulesChecklist',
+          'active', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && (!('id' in data) || isValidId(data.id))
+        && isValidNonEmptyStr(data.name, 120)
+        && (!('description' in data) || isValidStr(data.description, 2000))
+        && isValidStr(data.category, 80)
+        && (!('winRateTarget' in data) || (data.winRateTarget is number && data.winRateTarget >= 0 && data.winRateTarget <= 100))
+        && (!('defaultRiskReward' in data) || (data.defaultRiskReward is number && data.defaultRiskReward >= 0 && data.defaultRiskReward <= 1000))
+        && (!('rulesChecklist' in data) || isValidBoundedStrList(data.rulesChecklist, 50, 300))
+        && data.active is bool
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64))
+        && (!('updatedAt' in data) || isValidStr(data.updatedAt, 64));
+    }
+
+    function isValidTrade(data) {
+      return data.keys().hasAll(['userId', 'accountId', 'symbol', 'direction', 'date'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'accountId', 'symbol', 'direction', 'assetClass',
+          'session', 'date', 'entryTime', 'exitTime', 'timeframe',
+          'contractsOrLots', 'entryPrice', 'exitPrice', 'stopLoss', 'takeProfit',
+          'pnl', 'pnlPercentage', 'rMultiple', 'commission', 'riskedAmount',
+          'strategyId', 'strategyName', 'confluences', 'marketCondition',
+          'preConfidence', 'emotionalState', 'mentalStateNotes',
+          'entryQuality', 'exitQuality', 'planFollowed',
+          'whatWentWell', 'whatToImprove', 'lessonsLearned',
+          'screenshots', 'tags', 'isBacktest', 'isCopyTrade',
+          'copyTradeGroupId', 'copiedAccountsCount', 'isNoTradeDay',
+          'entryType', 'noTradeReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && (!('id' in data) || isValidId(data.id))
+        && isValidStr(data.accountId, 128)
+        && isValidNonEmptyStr(data.symbol, 32)
+        && data.direction in ['LONG', 'SHORT']
+        && (!('assetClass' in data) || data.assetClass in ['futures', 'forex', 'crypto', 'stocks', 'indices'])
+        && (!('session' in data) || data.session in ['London', 'NY AM', 'NY PM', 'Asia', 'Pre-Market'])
+        && isValidStr(data.date, 32)
+        && (!('entryTime' in data) || isValidStr(data.entryTime, 32))
+        && (!('exitTime' in data) || isValidStr(data.exitTime, 32))
+        && (!('timeframe' in data) || isValidStr(data.timeframe, 16))
+        && (!('contractsOrLots' in data) || data.contractsOrLots is number)
+        && (!('entryPrice' in data) || data.entryPrice is number)
+        && (!('exitPrice' in data) || data.exitPrice is number)
+        && (!('stopLoss' in data) || data.stopLoss is number)
+        && (!('takeProfit' in data) || data.takeProfit is number)
+        && (!('pnl' in data) || data.pnl is number)
+        && (!('pnlPercentage' in data) || data.pnlPercentage is number)
+        && (!('rMultiple' in data) || data.rMultiple is number)
+        && (!('commission' in data) || data.commission is number)
+        && (!('riskedAmount' in data) || data.riskedAmount is number)
+        && (!('strategyId' in data) || isValidStr(data.strategyId, 128))
+        && (!('strategyName' in data) || isValidStr(data.strategyName, 160))
+        && (!('confluences' in data) || isValidBoundedStrList(data.confluences, 50, 150))
+        && (!('marketCondition' in data) || isValidStr(data.marketCondition, 40))
+        && (!('preConfidence' in data) || (data.preConfidence is number && data.preConfidence >= 1 && data.preConfidence <= 5))
+        && (!('emotionalState' in data) || isValidBoundedStrList(data.emotionalState, 30, 80))
+        && (!('mentalStateNotes' in data) || isValidStr(data.mentalStateNotes, 3000))
+        && (!('entryQuality' in data) || (data.entryQuality is number && data.entryQuality >= 1 && data.entryQuality <= 5))
+        && (!('exitQuality' in data) || (data.exitQuality is number && data.exitQuality >= 1 && data.exitQuality <= 5))
+        && (!('planFollowed' in data) || data.planFollowed is bool)
+        && (!('whatWentWell' in data) || isValidStr(data.whatWentWell, 3000))
+        && (!('whatToImprove' in data) || isValidStr(data.whatToImprove, 3000))
+        && (!('lessonsLearned' in data) || isValidStr(data.lessonsLearned, 3000))
+        && (!('screenshots' in data) || (data.screenshots is list && data.screenshots.size() <= 20 && (data.screenshots.size() == 0 || (data.screenshots[0] is map && data.screenshots[0].url is string && data.screenshots[0].url.size() <= 500000))))
+        && (!('tags' in data) || isValidBoundedStrList(data.tags, 30, 64))
+        && (!('isBacktest' in data) || data.isBacktest is bool)
+        && (!('isCopyTrade' in data) || data.isCopyTrade is bool)
+        && (!('copyTradeGroupId' in data) || isValidStr(data.copyTradeGroupId, 128))
+        && (!('copiedAccountsCount' in data) || data.copiedAccountsCount is number)
+        && (!('isNoTradeDay' in data) || data.isNoTradeDay is bool)
+        && (!('entryType' in data) || data.entryType in ['trade', 'no_trade'])
+        && (!('noTradeReason' in data) || isValidStr(data.noTradeReason, 500))
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64))
+        && (!('updatedAt' in data) || isValidStr(data.updatedAt, 64));
+    }
+
+    function isValidPropInvestment(data) {
+      return data.keys().hasAll(['userId', 'name', 'accountPrice', 'accountSize', 'payoutTotal', 'passed', 'breached'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'name', 'accountPrice', 'accountSize', 'payoutTotal',
+          'passed', 'breached', 'certificateUrl', 'certificateName',
+          'purchaseDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && (!('id' in data) || isValidId(data.id))
+        && isValidNonEmptyStr(data.name, 120)
+        && data.accountPrice is number && data.accountPrice >= 0 && data.accountPrice <= 10000000
+        && data.accountSize is number && data.accountSize >= 0 && data.accountSize <= 100000000
+        && data.payoutTotal is number && data.payoutTotal >= 0 && data.payoutTotal <= 100000000
+        && data.passed is bool
+        && data.breached is bool
+        && (!('certificateUrl' in data) || isValidStr(data.certificateUrl, 350000))
+        && (!('certificateName' in data) || isValidStr(data.certificateName, 140))
+        && (!('purchaseDate' in data) || isValidStr(data.purchaseDate, 32))
+        && (!('notes' in data) || isValidStr(data.notes, 500))
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64))
+        && (!('updatedAt' in data) || isValidStr(data.updatedAt, 64));
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'status'])
+        && data.keys().hasOnly([
+          'id', 'email', 'name', 'role', 'status', 'mfaEnabled',
+          'avatar', 'lastLoginAt', 'lastLoginIp', 'createdBy', 'createdAt'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && isValidNonEmptyStr(data.email, 254)
+        && isValidNonEmptyStr(data.name, 120)
+        && data.role in ['super_admin', 'admin', 'support']
+        && data.status in ['active', 'suspended']
+        && (!('mfaEnabled' in data) || data.mfaEnabled is bool)
+        && (!('avatar' in data) || isValidStr(data.avatar, 2000))
+        && (!('lastLoginAt' in data) || isValidStr(data.lastLoginAt, 64))
+        && (!('lastLoginIp' in data) || isValidStr(data.lastLoginIp, 128))
+        && (!('createdBy' in data) || isValidStr(data.createdBy, 254))
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64));
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['adminEmail', 'action', 'timestamp'])
+        && data.keys().hasOnly([
+          'id', 'adminId', 'adminEmail', 'adminRole', 'action',
+          'targetType', 'targetId', 'details', 'ipAddress', 'timestamp'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && (!('adminId' in data) || isValidStr(data.adminId, 128))
+        && isValidNonEmptyStr(data.adminEmail, 254)
+        && (!('adminRole' in data) || isValidStr(data.adminRole, 32))
+        && isValidNonEmptyStr(data.action, 120)
+        && (!('targetType' in data) || isValidStr(data.targetType, 40))
+        && (!('targetId' in data) || isValidStr(data.targetId, 254))
+        && (!('details' in data) || isValidStr(data.details, 2000))
+        && (!('ipAddress' in data) || isValidStr(data.ipAddress, 128))
+        && isValidNonEmptyStr(data.timestamp, 64);
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['userId', 'userEmail', 'subject', 'status'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userName', 'subject',
+          'category', 'priority', 'status', 'messages', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && (!('id' in data) || isValidId(data.id))
+        && isValidNonEmptyStr(data.userEmail, 254)
+        && (!('userName' in data) || isValidStr(data.userName, 120))
+        && isValidNonEmptyStr(data.subject, 240)
+        && (!('category' in data) || isValidStr(data.category, 64))
+        && (!('priority' in data) || data.priority in ['low', 'medium', 'high', 'urgent'])
+        && data.status in ['open', 'in_progress', 'resolved', 'closed']
+        && (!('messages' in data) || (data.messages is list && data.messages.size() <= 100 && (data.messages.size() == 0 || (data.messages[0] is map && data.messages[0].message is string && data.messages[0].message.size() <= 4000))))
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64))
+        && (!('updatedAt' in data) || isValidStr(data.updatedAt, 64));
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll(['title', 'message', 'type', 'active'])
+        && data.keys().hasOnly([
+          'id', 'title', 'message', 'type', 'targetPlan', 'active', 'createdBy', 'createdAt'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && isValidNonEmptyStr(data.title, 200)
+        && isValidNonEmptyStr(data.message, 2000)
+        && data.type in ['info', 'warning', 'maintenance', 'success']
+        && (!('targetPlan' in data) || data.targetPlan in ['all', 'free', 'pro', 'institutional'])
+        && data.active is bool
+        && (!('createdBy' in data) || isValidStr(data.createdBy, 254))
+        && (!('createdAt' in data) || isValidStr(data.createdAt, 64));
+    }
+
+    // ---------------------------------------------------------
+    // 3. COLLECTION RULES
+    // ---------------------------------------------------------
+
+    // User profile documents (PII isolated to owner or verified Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && isValidUserProfile(incoming());
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'handle', 'avatar', 'bio', 'tradingStyle',
+              'experienceYears', 'primaryAssets', 'fundedCapitalTotal',
+              'streakDays', 'riskPhilosophy', 'email', 'provider',
+              'rulesOfEngagement', 'hasSeededInitialData', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // Prop trading accounts
+    match /accounts/{accountId} {
+      allow get: if isValidId(accountId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(accountId)
+        && isSignedIn()
+        && isValidPropAccount(incoming())
+        && incoming().userId == request.auth.uid;
+      allow update: if isValidId(accountId)
+        && isSignedIn()
+        && isValidPropAccount(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && incoming().userId == existing().userId
+            && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'propFirm', 'accountType', 'accountNumber',
+              'initialBalance', 'currentBalance', 'dailyLossLimitPercent',
+              'maxDrawdownPercent', 'riskPerTradePercent', 'profitTarget',
+              'status', 'currency', 'isBacktest', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(accountId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Trading playbook strategies
+    match /strategies/{strategyId} {
+      allow get: if isValidId(strategyId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(strategyId)
+        && isSignedIn()
+        && isValidStrategy(incoming())
+        && incoming().userId == request.auth.uid;
+      allow update: if isValidId(strategyId)
+        && isSignedIn()
+        && isValidStrategy(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && incoming().userId == existing().userId
+            && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'category', 'winRateTarget',
+              'defaultRiskReward', 'rulesChecklist', 'active', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(strategyId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Trade executions & no-trade daily logs
+    match /trades/{tradeId} {
+      allow get: if isValidId(tradeId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(tradeId)
+        && isSignedIn()
+        && isValidTrade(incoming())
+        && incoming().userId == request.auth.uid;
+      allow update: if isValidId(tradeId)
+        && isSignedIn()
+        && isValidTrade(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && incoming().userId == existing().userId
+            && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'accountId', 'symbol', 'direction', 'assetClass', 'session',
+              'date', 'entryTime', 'exitTime', 'timeframe', 'contractsOrLots',
+              'entryPrice', 'exitPrice', 'stopLoss', 'takeProfit', 'pnl',
+              'pnlPercentage', 'rMultiple', 'commission', 'riskedAmount',
+              'strategyId', 'strategyName', 'confluences', 'marketCondition',
+              'preConfidence', 'emotionalState', 'mentalStateNotes',
+              'entryQuality', 'exitQuality', 'planFollowed', 'whatWentWell',
+              'whatToImprove', 'lessonsLearned', 'screenshots', 'tags',
+              'isBacktest', 'isCopyTrade', 'copyTradeGroupId',
+              'copiedAccountsCount', 'isNoTradeDay', 'entryType',
+              'noTradeReason', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(tradeId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Prop firm investments & payout certificates
+    match /prop_investments/{investmentId} {
+      allow get: if isValidId(investmentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(investmentId)
+        && isSignedIn()
+        && isValidPropInvestment(incoming())
+        && incoming().userId == request.auth.uid;
+      allow update: if isValidId(investmentId)
+        && isSignedIn()
+        && isValidPropInvestment(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && incoming().userId == existing().userId
+            && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'accountPrice', 'accountSize', 'payoutTotal',
+              'passed', 'breached', 'certificateUrl', 'certificateName',
+              'purchaseDate', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(investmentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Dedicated Admin Users (RBAC)
+    match /admin_users/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isSuperAdminEmail() && isValidAdminUser(incoming());
+      allow update: if isValidId(adminId)
+        && isAdmin()
+        && isValidAdminUser(incoming())
+        && (
+          isSuperAdminEmail()
+          || (
+            existing().email == request.auth.token.email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastLoginAt', 'lastLoginIp'])
+          )
+        );
+      allow delete: if isValidId(adminId) && isSuperAdminEmail();
+    }
+
+    // Immutable Admin Audit Logs
+    match /admin_audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Support Tickets
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(ticketId)
+        && isSignedIn()
+        && isValidSupportTicket(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open';
+      allow update: if isValidId(ticketId)
+        && isSignedIn()
+        && isValidSupportTicket(incoming())
+        && (
+          isAdmin()
+          || (
+            existing().userId == request.auth.uid
+            && existing().status != 'closed'
+            && incoming().userId == existing().userId
+            && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['messages', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(ticketId) && isSuperAdminEmail();
+    }
+
+    // System Announcements & Maintenance
+    match /system_announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(announcementId) && isAdmin() && isValidAnnouncement(incoming());
+      allow update: if isValidId(announcementId) && isAdmin() && isValidAnnouncement(incoming());
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+  }
+}

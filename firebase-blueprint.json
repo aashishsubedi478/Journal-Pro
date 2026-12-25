@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Trader profile, subscription plan, and account status",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Email address" },
+        "name": { "type": "string", "description": "Trader name" },
+        "avatar": { "type": "string", "description": "Avatar URL" },
+        "provider": { "type": "string", "description": "Auth provider" },
+        "bio": { "type": "string", "description": "Trader bio" },
+        "tradingStyle": { "type": "string", "description": "Trading style" },
+        "experienceYears": { "type": "number", "description": "Years trading" },
+        "fundedCapitalTotal": { "type": "number", "description": "Total funded capital" },
+        "streakDays": { "type": "number", "description": "Discipline streak days" },
+        "plan": { "type": "string", "enum": ["free", "pro", "institutional"], "description": "Subscription tier" },
+        "status": { "type": "string", "enum": ["active", "suspended", "banned"], "description": "Account status" },
+        "country": { "type": "string", "description": "User country" },
+        "createdAt": { "type": "string", "description": "ISO timestamp of signup" }
+      },
+      "required": ["email", "name"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Privileged admin team member with RBAC role",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Admin email address" },
+        "name": { "type": "string", "description": "Admin full name" },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "support"], "description": "RBAC permission role" },
+        "status": { "type": "string", "enum": ["active", "suspended"], "description": "Admin account status" },
+        "mfaEnabled": { "type": "boolean", "description": "Enforce 2FA/MFA on every login" },
+        "lastLoginAt": { "type": "string", "description": "Last authenticated timestamp" },
+        "lastLoginIp": { "type": "string", "description": "IP of last login" },
+        "createdBy": { "type": "string", "description": "Email of admin who invited this account" },
+        "createdAt": { "type": "string", "description": "Creation timestamp" }
+      },
+      "required": ["email", "name", "role", "status"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable security audit log of every sensitive action and login",
+      "type": "object",
+      "properties": {
+        "adminId": { "type": "string", "description": "ID of admin who performed the action" },
+        "adminEmail": { "type": "string", "description": "Email of admin" },
+        "adminRole": { "type": "string", "description": "Role at time of action" },
+        "action": { "type": "string", "description": "Action performed (e.g., login, impersonate, update_plan, ban_user)" },
+        "targetType": { "type": "string", "description": "Type of target entity" },
+        "targetId": { "type": "string", "description": "ID or email of target entity" },
+        "details": { "type": "string", "description": "Human readable details of what was modified" },
+        "ipAddress": { "type": "string", "description": "Originating IP" },
+        "timestamp": { "type": "string", "description": "ISO timestamp of event" }
+      },
+      "required": ["adminEmail", "action", "timestamp"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support ticket linked to user account",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Trader user ID" },
+        "userEmail": { "type": "string", "description": "Trader email address" },
+        "subject": { "type": "string", "description": "Ticket subject" },
+        "category": { "type": "string", "description": "Billing, Sync, Trade Logging, Bug, Other" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high", "urgent"], "description": "Ticket priority" },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "closed"], "description": "Ticket status" },
+        "createdAt": { "type": "string", "description": "ISO timestamp" },
+        "updatedAt": { "type": "string", "description": "ISO timestamp" }
+      },
+      "required": ["userEmail", "subject", "status"]
+    },
+    "SystemAnnouncement": {
+      "title": "SystemAnnouncement",
+      "description": "Global or targeted banner notifications and maintenance updates",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Announcement headline" },
+        "message": { "type": "string", "description": "Detailed notification text" },
+        "type": { "type": "string", "enum": ["info", "warning", "maintenance", "success"], "description": "Visual style" },
+        "targetPlan": { "type": "string", "description": "All or specific plan tier" },
+        "active": { "type": "boolean", "description": "Is active" },
+        "createdBy": { "type": "string", "description": "Admin author" },
+        "createdAt": { "type": "string", "description": "ISO timestamp" }
+      },
+      "required": ["title", "message", "type", "active"]
+    },
+    "PropAccount": {
+      "title": "PropAccount",
+      "description": "Prop trading desk accounts",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner user ID" },
+        "name": { "type": "string", "description": "Account desk name" },
+        "propFirm": { "type": "string", "description": "Prop firm name" },
+        "initialBalance": { "type": "number", "description": "Initial balance" },
+        "currentBalance": { "type": "number", "description": "Current balance" },
+        "accountType": { "type": "string", "description": "Account type" },
+        "status": { "type": "string", "description": "Account status" }
+      },
+      "required": ["userId", "name"]
+    },
+    "Strategy": {
+      "title": "Strategy",
+      "description": "Trading playbook setups",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner user ID" },
+        "name": { "type": "string", "description": "Setup name" },
+        "description": { "type": "string", "description": "Description" }
+      },
+      "required": ["userId", "name"]
+    },
+    "Trade": {
+      "title": "Trade",
+      "description": "Trade executions and daily no-trade journal logs",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "description": "Owner user ID" },
+        "accountId": { "type": "string", "maxLength": 128, "description": "Account ID" },
+        "symbol": { "type": "string", "maxLength": 32, "description": "Ticker symbol" },
+        "pnl": { "type": "number", "description": "PnL amount" },
+        "isNoTradeDay": { "type": "boolean", "description": "True if this is a daily journal entry where no trade was taken" },
+        "entryType": { "type": "string", "enum": ["trade", "no_trade"], "description": "Type of journal log entry" },
+        "noTradeReason": { "type": "string", "maxLength": 500, "description": "Primary reason for not taking a trade on that day" }
+      },
+      "required": ["userId", "accountId", "symbol"]
+    },
+    "PropInvestment": {
+      "title": "PropInvestment",
+      "description": "Prop firm account investment, evaluation cost, payouts, pass/breach status, and payout certificate",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "description": "Document ID" },
+        "userId": { "type": "string", "maxLength": 128, "description": "Owner user ID" },
+        "name": { "type": "string", "maxLength": 120, "description": "Prop firm / account name" },
+        "accountPrice": { "type": "number", "description": "Price paid for the prop firm account" },
+        "accountSize": { "type": "number", "description": "Funded or evaluation account size" },
+        "payoutTotal": { "type": "number", "description": "Total payouts received from this account" },
+        "passed": { "type": "boolean", "description": "Whether the account passed evaluation" },
+        "breached": { "type": "boolean", "description": "Whether the account was breached" },
+        "certificateUrl": { "type": "string", "maxLength": 350000, "description": "Safe HTTPS image URL or compressed base64 certificate image" },
+        "certificateName": { "type": "string", "maxLength": 140, "description": "Certificate label or filename" },
+        "purchaseDate": { "type": "string", "maxLength": 32, "description": "Optional purchase date (YYYY-MM-DD)" },
+        "notes": { "type": "string", "maxLength": 500, "description": "Optional notes" },
+        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO creation timestamp" },
+        "updatedAt": { "type": "string", "maxLength": 64, "description": "ISO update timestamp" }
+      },
+      "required": ["userId", "name", "accountPrice", "accountSize", "payoutTotal", "passed", "breached"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Trader profiles"
+    },
+    "/admin_users/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Dedicated admin user accounts with RBAC roles"
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable security logs for admin actions"
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support requests"
+    },
+    "/system_announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/SystemAnnouncement" },
+      "description": "System-wide broadcasts and maintenance alerts"
+    },
+    "/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PropAccount" },
+      "description": "Prop accounts"
+    },
+    "/strategies/{strategyId}": {
+      "schema": { "$ref": "#/entities/Strategy" },
+      "description": "Playbook strategies"
+    },
+    "/trades/{tradeId}": {
+      "schema": { "$ref": "#/entities/Trade" },
+      "description": "Trade records"
+    },
+    "/prop_investments/{investmentId}": {
+      "schema": { "$ref": "#/entities/PropInvestment" },
+      "description": "Prop firm investments and payout certificates"
+    }
+  }
+}

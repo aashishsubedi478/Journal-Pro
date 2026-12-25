@@ -1,0 +1,6 @@
+{
+  "name": "PropTrade Journal",
+  "description": "Professional multi-account prop trading journal with execution reviews, emotional tracking, strategy analytics, calendar heatmaps, and AI coaching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
